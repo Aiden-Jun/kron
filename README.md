@@ -1,122 +1,114 @@
-# kron - Shell Orchestrator
+# kron
 
-kron is a lightweight automation engine that can turn complex shell command chains into simple reusable shortcuts. It allows you to define workflows in JSON that support dynamic arguments, command nesting, and variable substitution.
+Turn chains of shell commands into short, reusable shortcuts. Shortcuts are defined in JSON, can take arguments, and can use a local AI model through [Ollama](https://ollama.com), for example to write your commit messages.
 
-It also includes AI integration. This can be used to automatically name git commits as an example. The tool is designed to be flexible.
-
-
-## Requirements
-
-- [Ollama](https://ollama.com) installed on device with a model installed
-- [Python](https://www.python.org/) installed on device
-
-
-## Installation and setup
-
-To install, first clone the repository, and make kron.py executable or add it to your PATH.
-```bash
-git clone https://github.com/Aiden-Jun/kron.git
+```console
+$ kron fullpush
+[RUN] git add .
+[RUN] git diff --cached
+[AI] Add retry logic to the upload client
+[Double check] Approve AI output? [y/n]: y
+[RUN] git commit -m "Add retry logic to the upload client"
+[RUN] git push origin HEAD
 ```
 
-MacOS
+## Install
+
+You need Python 3.10+ on macOS or Linux. On Windows, use [WSL](https://learn.microsoft.com/windows/wsl/install).
+
 ```bash
-pip3 install -e 
+pipx install git+https://github.com/Aiden-Jun/kron.git
 ```
 
-Windows
+Install from GitHub as shown: the `kron` package on PyPI is an unrelated project.
+
+AI shortcuts also need [Ollama](https://ollama.com) running with a model downloaded. Everything else works without it.
+
 ```bash
-pip install -e
+ollama pull qwen3.5:2b
 ```
 
-### Set a model
-In `settings.json`, edit the `model` variable to whatever Ollama model you want to use. The default is `qwen3.5:2b`.
+## Built-in shortcuts
 
+| Shortcut | What it does |
+|---|---|
+| `kron push "message"` | Stages everything, commits with your message, pushes the current branch |
+| `kron fullpush` | The same, with an AI-written commit message |
+| `kron commit-msg` | Prints an AI-written message for your staged changes, without committing |
 
-## Usage
+`kron --list` shows every shortcut and the commands it runs.
 
-### Create a shortcut
+## Make your own
 
-In `shortcuts.json`, add a new entry with your shortcut name as the key and an array of commands as the value:
+Run `kron --init` to create the config files in `~/.config/kron`, then edit `shortcuts.json`. Each shortcut is a list of commands:
 
 ```json
 {
-  "myzap": [
-    "echo Hello",
-    "git status"
-  ]
+  "greet": ["echo Hello %0"],
+  "branch": ["git switch -c %0", "git push -u origin %0"],
+  "where": ["echo \"You are in %o(pwd)\""]
 }
 ```
 
-Then run it with:
-```bash
-kron myshortcut
-```
-
-
-## Syntax Reference
-
-### Arguments
-
-**`%0`, `%1`, `%2`, etc** are positional arguments passed to the shortcut.
-
-```json
-{
-  "greet": ["echo Hello %0"]
-}
-```
 ```bash
 kron greet World
 ```
 
+Commands run in order, and the chain stops at the first one that fails. Each command runs in its own shell, so a `cd` only lasts for that command. Use `cd somewhere && command` to combine them.
 
-### Shell Execution
+### Syntax
 
-**`%o(command)`** executes a shell command inline and substitutes the output.
+| Write | To insert |
+|---|---|
+| `%0`, `%1`, ... | An argument given to the shortcut |
+| `%o(command)` | The output of a shell command |
+| `%gN(arg, ...)` | An AI reply to prompt `N` from `mcalls.json` |
+| `%%0`, `%%o(`, `%%g0(` | The literal text `%0`, `%o(`, `%g0(` |
+
+These can be nested, as in `%g0(%o(git diff --cached))`.
+
+Inserted values are treated as plain text, so quotes or backticks in an argument or AI reply can't run as shell code. An argument always stays one word. Output from `%o` and `%g` splits on spaces unless you put it in double quotes, like `$(...)` in a shell.
+
+### AI prompts
+
+Prompts live in `mcalls.json`. Inside a prompt, `%0`, `%1`, ... are the arguments passed to `%gN(...)`:
 
 ```json
 {
-  "pwd-labeled": ["echo Current: %o(pwd)"]
+  "0": "Suggest a one line git commit message for: %0",
+  "1": "Explain this error in one sentence: %0"
 }
 ```
+
+```json
+{
+  "explain": ["echo \"%g1(%0)\""]
+}
+```
+
+Replies are joined into a single line.
+
+### Settings
+
+`settings.json`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `model` | `"qwen3.5:2b"` | Ollama model to use |
+| `double_check_ai_output` | `true` | Ask before using each AI reply |
+
+To keep the config somewhere else, set `KRON_HOME` to that directory.
+
+## Development
+
 ```bash
-kron pwd-labeled
+git clone https://github.com/Aiden-Jun/kron.git
+cd kron
+python3 -m unittest discover tests
 ```
 
-The output of the nested command is captured and inserted into the parent command.
+The tests need no dependencies, model or Ollama server.
 
+## License
 
-### AI Calls (mcalls)
-
-**`%gN(args...)`** calls an AI prompt defined in `mcalls.json`.
-
-- `N` is the key index referencing a prompt in `mcalls.json`
-- Arguments are passed to the prompt using `%0`, `%1`, etc.
-
-Define a mcall in `mcalls.json`:
-```json
-{
-  "0": "Suggest a concise git commit message for: %0"
-}
-```
-
-Use it in a shortcut:
-```json
-{
-  "commit-msg": ["echo %g0(%o(git diff))"]
-}
-```
-```bash
-git add .
-kron commit-msg
-```
-
-This can be taken further by making an all-in-one shortcut.
-
-
-## Processing Order
-
-Commands are processed in this order:
-
-1. **Argument substitution** (`%0`, `%1`, etc.) - replaced with shortcut arguments
-2. **AI calls** (`%gN(...)`) - processed before shell execution, allowing AI output to be used as shell arguments
-3. **Shell execution** (`%o(...)`) - shell commands run last
+[MIT](LICENSE)

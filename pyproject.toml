@@ -1,7 +1,23 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "kron"
-version = "0.0.0"
-dependencies = ["clean-ollama"]
+description = "Turn shell command chains into reusable shortcuts, with optional local AI"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["clean-ollama>=1.2.2"]
+dynamic = ["version"]
+
+[project.urls]
+Homepage = "https://github.com/Aiden-Jun/kron"
 
 [project.scripts]
 kron = "kron:main"
+
+[tool.setuptools]
+py-modules = ["kron"]
+
+[tool.setuptools.dynamic]
+version = { attr = "kron.__version__" }
